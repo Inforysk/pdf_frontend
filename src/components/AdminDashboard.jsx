@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, LineChart, Line, AreaChart, Area
+  PieChart, Pie, Cell, LineChart, Line, AreaChart, Area
 } from 'recharts'
 import {
   Building2, ClipboardList, TrendingUp, Users, Shield, AlertTriangle,
@@ -27,6 +27,13 @@ const ESTADO_COLORS = {
 }
 
 const DASHBOARD_FILTERS_KEY = 'adminDashboardFiltersV1'
+const PERIODOS_TENDENCIA = [
+  { value: '1m', label: '1M' },
+  { value: '3m', label: '3M' },
+  { value: '6m', label: '6M' },
+  { value: '1y', label: '1A' },
+]
+const TIPOS_DETALLE_TENDENCIA = ['empresas_tendencia', 'actividad_diaria', 'actividad_usuarios']
 
 function KpiCard({ icon: Icon, label, value, sub, color = 'blue', active, onClick, description }) {
   const colorMap = {
@@ -69,8 +76,8 @@ function KpiCard({ icon: Icon, label, value, sub, color = 'blue', active, onClic
 function ChartCard({ title, children, className = '', headerRight = null }) {
   return (
     <div className={`bg-white rounded-xl border p-4 sm:p-5 ${className}`}>
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h3 className="text-sm font-semibold text-gray-700 min-w-0">{title}</h3>
         {headerRight}
       </div>
       {children}
@@ -191,6 +198,8 @@ function DashboardDetalleModal({
   onChangeHasta,
   onApplyFiltro,
   onClearFiltro,
+  page,
+  onChangePage,
 }) {
   if (!open) return null
 
@@ -213,6 +222,20 @@ function DashboardDetalleModal({
       { key: 'tipo_identificacion', label: 'Tipo ID' },
       { key: 'created_at', label: 'Fecha' },
     ],
+    empresas_tendencia: [
+      { key: 'id', label: 'ID' },
+      { key: 'razon_social', label: 'Empresa' },
+      { key: 'cuit', label: 'CUIT' },
+      { key: 'created_at', label: 'Fecha de ingreso' },
+    ],
+    actividad_diaria: [
+      { key: 'dia', label: 'Día' },
+      { key: 'acciones', label: 'Acciones' },
+    ],
+    actividad_usuarios: [
+      { key: 'username', label: 'Usuario' },
+      { key: 'acciones', label: 'Acciones' },
+    ],
     top_clientes: [
       { key: 'id', label: 'ID' },
       { key: 'cliente', label: 'Cliente' },
@@ -226,6 +249,16 @@ function DashboardDetalleModal({
   }
 
   const columns = columnsByTipo[tipo] || []
+  const paginable = TIPOS_DETALLE_TENDENCIA.includes(tipo)
+  const pageSize = 15
+  const totalPages = paginable ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1
+  const currentPage = Math.min(page, totalPages)
+  const visibleRows = paginable
+    ? rows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+    : rows
+  const firstVisibleRow = rows.length > 0 ? ((currentPage - 1) * pageSize) + 1 : 0
+  const lastVisibleRow = Math.min(currentPage * pageSize, rows.length)
+  const centerContent = paginable
 
   const formatCell = (key, value) => {
     if (value == null) return ''
@@ -293,7 +326,7 @@ function DashboardDetalleModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto overflow-x-hidden max-h-[72vh]">
+        <div className={`overflow-y-auto overflow-x-hidden ${paginable && rows.length > pageSize ? 'max-h-[calc(72vh-3rem)]' : 'max-h-[72vh]'}`}>
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
@@ -305,15 +338,15 @@ function DashboardDetalleModal({
               <thead className="bg-gray-100 sticky top-0">
                 <tr>
                   {columns.map(col => (
-                    <th key={col.key} className="text-left px-2 py-2 font-semibold text-gray-700 break-words">{col.label}</th>
+                    <th key={col.key} className={`${centerContent ? 'text-center' : 'text-left'} px-2 py-2 font-semibold text-gray-700 break-words`}>{col.label}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {rows.map((row, idx) => (
+                {visibleRows.map((row, idx) => (
                   <tr key={`${row.id || idx}-${idx}`} className="hover:bg-blue-50/40">
                     {columns.map(col => (
-                      <td key={col.key} className="px-2 py-2 text-gray-700 align-top break-words">
+                      <td key={col.key} className={`${centerContent ? 'text-center' : 'text-left'} px-2 py-2 text-gray-700 align-top break-words`}>
                         {formatCell(col.key, row[col.key])}
                       </td>
                     ))}
@@ -323,6 +356,30 @@ function DashboardDetalleModal({
             </table>
           )}
         </div>
+        {paginable && rows.length > pageSize && !loading && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-t bg-white text-xs">
+            <span className="text-gray-500">
+              Mostrando {firstVisibleRow}-{lastVisibleRow} de {rows.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => onChangePage(Math.max(1, currentPage - 1))}
+                disabled={currentPage === 1}
+                className="px-2.5 py-1 border rounded-md text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Anterior
+              </button>
+              <span className="text-gray-600">Página {currentPage} de {totalPages}</span>
+              <button
+                onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
+                disabled={currentPage === totalPages}
+                className="px-2.5 py-1 border rounded-md text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Siguiente
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -390,6 +447,8 @@ export default function AdminDashboard() {
   
   // Filtro de período para gráfica de facturación
   const [periodoFacturacion, setPeriodoFacturacion] = useState(6)
+  const [monedaFacturacion, setMonedaFacturacion] = useState('EUR')
+  const [periodoTendencias, setPeriodoTendencias] = useState('6m')
   const [periodoResumenEmpresas, setPeriodoResumenEmpresas] = useState('6m')
   const [periodoResumenSolicitudes, setPeriodoResumenSolicitudes] = useState('6m')
   const [periodoResumenClientes, setPeriodoResumenClientes] = useState('6m')
@@ -400,6 +459,7 @@ export default function AdminDashboard() {
   const [dashboardDetalleTitle, setDashboardDetalleTitle] = useState('Detalle')
   const [dashboardDetalleTipo, setDashboardDetalleTipo] = useState('solicitudes')
   const [dashboardDetalleRows, setDashboardDetalleRows] = useState([])
+  const [dashboardDetallePage, setDashboardDetallePage] = useState(1)
   const [dashboardDetalleFiltros, setDashboardDetalleFiltros] = useState({})
   const [dashboardDetalleDesde, setDashboardDetalleDesde] = useState('')
   const [dashboardDetalleHasta, setDashboardDetalleHasta] = useState('')
@@ -453,6 +513,13 @@ export default function AdminDashboard() {
 
     from.setMonth(from.getMonth() - 6)
     return { desde: formatDateInput(from), hasta: today }
+  }
+
+  const getCalendarDateRangeForPeriod = (period) => {
+    const months = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 }[period] || 6
+    const today = new Date()
+    const from = new Date(today.getFullYear(), today.getMonth() - months + 1, 1)
+    return { desde: formatDateInput(from), hasta: formatDateInput(today) }
   }
 
   const loadSolicitudesActivas = async (estado = '', prioridad = '') => {
@@ -545,14 +612,20 @@ export default function AdminDashboard() {
     if (tipo === 'top_clientes') {
       return { periodo: periodoResumenClientes }
     }
+    if (TIPOS_DETALLE_TENDENCIA.includes(tipo)) {
+      return { periodo: periodoTendencias }
+    }
     return {}
   }
 
   const openDashboardDetalle = async (tipo, title, filtros = {}, dateOptions = {}) => {
     const baseFiltros = getDashboardDetalleBaseFiltros(tipo)
-    const fallbackRange = getDateRangeForPeriod(baseFiltros.periodo)
-    const effectiveDesde = dateOptions.desde ?? (dashboardDesde || fallbackRange.desde)
-    const effectiveHasta = dateOptions.hasta ?? (dashboardHasta || fallbackRange.hasta)
+    const esTendencia = TIPOS_DETALLE_TENDENCIA.includes(tipo)
+    const fallbackRange = esTendencia
+      ? getCalendarDateRangeForPeriod(baseFiltros.periodo)
+      : getDateRangeForPeriod(baseFiltros.periodo)
+    const effectiveDesde = dateOptions.desde ?? (esTendencia ? fallbackRange.desde : dashboardDesde || fallbackRange.desde)
+    const effectiveHasta = dateOptions.hasta ?? (esTendencia ? fallbackRange.hasta : dashboardHasta || fallbackRange.hasta)
     const effectiveFiltros = {
       ...baseFiltros,
       ...filtros,
@@ -560,6 +633,7 @@ export default function AdminDashboard() {
     setDashboardDetalleTipo(tipo)
     setDashboardDetalleTitle(title)
     setDashboardDetalleRows([])
+    setDashboardDetallePage(1)
     setDashboardDetalleFiltros(effectiveFiltros)
     setDashboardDetalleDesde(effectiveDesde || '')
     setDashboardDetalleHasta(effectiveHasta || '')
@@ -589,7 +663,10 @@ export default function AdminDashboard() {
     setDashboardDetalleExporting(true)
     try {
       const baseFiltros = getDashboardDetalleBaseFiltros(tipo)
-      const fallbackRange = getDateRangeForPeriod(baseFiltros.periodo)
+      const esTendencia = TIPOS_DETALLE_TENDENCIA.includes(tipo)
+      const fallbackRange = esTendencia
+        ? getCalendarDateRangeForPeriod(baseFiltros.periodo)
+        : getDateRangeForPeriod(baseFiltros.periodo)
       const effectiveFiltros = {
         ...baseFiltros,
         ...filtros,
@@ -599,8 +676,8 @@ export default function AdminDashboard() {
         format: 'csv',
         ...effectiveFiltros,
       }
-      if (!params.desde) params.desde = dashboardDesde || fallbackRange.desde
-      if (!params.hasta) params.hasta = dashboardHasta || fallbackRange.hasta
+      if (!params.desde) params.desde = esTendencia ? fallbackRange.desde : dashboardDesde || fallbackRange.desde
+      if (!params.hasta) params.hasta = esTendencia ? fallbackRange.hasta : dashboardHasta || fallbackRange.hasta
 
       const res = await axios.get('/api/admin/dashboard/detalle', {
         params,
@@ -628,6 +705,7 @@ export default function AdminDashboard() {
     resumenEmpresas = periodoResumenEmpresas,
     resumenSolicitudes = periodoResumenSolicitudes,
     resumenClientes = periodoResumenClientes,
+    periodoTendencia = periodoTendencias,
   ) => {
     setLoading(true)
     try {
@@ -636,6 +714,7 @@ export default function AdminDashboard() {
         periodo_empresas: resumenEmpresas,
         periodo_solicitudes: resumenSolicitudes,
         periodo_clientes: resumenClientes,
+        periodo_tendencias: periodoTendencia,
       }
       if (dashboardDesde) params.fecha_desde = dashboardDesde
       if (dashboardHasta) params.fecha_hasta = dashboardHasta
@@ -646,7 +725,7 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false)
     }
-  }, [periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, dashboardDesde, dashboardHasta])
+  }, [periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, periodoTendencias, dashboardDesde, dashboardHasta])
   
   const handlePeriodoChange = (nuevoPeriodo) => {
     setPeriodoFacturacion(nuevoPeriodo)
@@ -666,6 +745,10 @@ export default function AdminDashboard() {
   const handlePeriodoClientesChange = (nuevoPeriodo) => {
     setPeriodoResumenClientes(nuevoPeriodo)
     loadDashboard(periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, nuevoPeriodo)
+  }
+
+  const handlePeriodoTendenciasChange = (nuevoPeriodo) => {
+    setPeriodoTendencias(nuevoPeriodo)
   }
 
   // Restaurar filtros persistidos del dashboard
@@ -705,7 +788,7 @@ export default function AdminDashboard() {
       loadDashboard(periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes)
     }, 30000) // 30 segundos
     return () => clearInterval(interval)
-  }, [loadDashboard, periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, dashboardDesde, dashboardHasta])
+  }, [loadDashboard, periodoFacturacion, periodoTendencias, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, dashboardDesde, dashboardHasta])
 
   if (loading) {
     return (
@@ -728,6 +811,54 @@ export default function AdminDashboard() {
   const { kpis } = data
   const eurUsd = data?.eur_usd || 1.20
   const fmtDual = (eur) => { const e = parseFloat(eur || 0); return `€${e.toLocaleString()} | $${Math.round(e * eurUsd).toLocaleString()}` }
+  const facturacionPorMes = (data.facturacion_por_mes || []).map((row) => {
+    const eur = Number(row.facturacion_eur || 0)
+    const usd = Number(row.facturacion_usd || 0)
+    return {
+      ...row,
+      facturacion: monedaFacturacion === 'USD'
+        ? usd + (eur * eurUsd)
+        : eur + (usd / eurUsd),
+    }
+  })
+  const tieneFacturacion = facturacionPorMes.some(row => Number(row.facturas) > 0)
+  const periodoTendenciaLabel = PERIODOS_TENDENCIA.find(opt => opt.value === periodoTendencias)?.label || '6M'
+  const controlesTendencia = (tipo, titulo, nombreArchivo) => (
+    <div className="flex flex-wrap items-center justify-end gap-1">
+      <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5" role="group" aria-label="Período de la gráfica">
+        {PERIODOS_TENDENCIA.map(opt => (
+          <button
+            key={opt.value}
+            onClick={() => handlePeriodoTendenciasChange(opt.value)}
+            aria-pressed={periodoTendencias === opt.value}
+            className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${
+              periodoTendencias === opt.value
+                ? 'bg-white text-blue-700 shadow-sm'
+                : 'text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      <button
+        onClick={() => openDashboardDetalle(tipo, `${titulo} — ${periodoTendenciaLabel}`)}
+        className="px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100"
+        title="Ver detalle del período seleccionado"
+      >
+        Ver detalle
+      </button>
+      <button
+        onClick={() => exportDashboardDetalle(tipo, {}, `${nombreArchivo}_${periodoTendencias}`)}
+        disabled={dashboardDetalleExporting}
+        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-green-700 bg-green-50 rounded-md hover:bg-green-100 disabled:opacity-60"
+        title="Descargar Excel del período seleccionado"
+      >
+        {dashboardDetalleExporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
+        Excel
+      </button>
+    </div>
+  )
 
   // Preparar datos de solicitudes por estado con labels legibles
   const solEstado = (data.solicitudes_por_estado || []).map(s => ({
@@ -1318,33 +1449,57 @@ export default function AdminDashboard() {
         </ChartCard>
 
         <div className="bg-white rounded-xl border p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-gray-700">Facturación</h3>
-            <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
-              {[
-                { value: 1, label: '1M' },
-                { value: 3, label: '3M' },
-                { value: 6, label: '6M' },
-                { value: 12, label: '1A' },
-              ].map(opt => (
-                <button
-                  key={opt.value}
-                  onClick={() => handlePeriodoChange(opt.value)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    periodoFacturacion === opt.value
-                      ? 'bg-white text-green-700 shadow-sm'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="text-sm font-semibold text-gray-700">Facturación</h3>
+              <p className="text-[10px] text-gray-400">Fecha de facturación · estados Facturada y Pagada</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5" role="group" aria-label="Período de facturación">
+                {[
+                  { value: 1, label: '1M' },
+                  { value: 3, label: '3M' },
+                  { value: 6, label: '6M' },
+                  { value: 12, label: '1A' },
+                ].map(opt => (
+                  <button
+                    key={opt.value}
+                    onClick={() => handlePeriodoChange(opt.value)}
+                    aria-pressed={periodoFacturacion === opt.value}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                      periodoFacturacion === opt.value
+                        ? 'bg-white text-green-700 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5" role="group" aria-label="Moneda del gráfico">
+                {['EUR', 'USD'].map(moneda => (
+                  <button
+                    key={moneda}
+                    onClick={() => setMonedaFacturacion(moneda)}
+                    aria-pressed={monedaFacturacion === moneda}
+                    title={`Tasa aplicada: 1 EUR = ${Number(eurUsd).toFixed(4)} USD`}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                      monedaFacturacion === moneda
+                        ? 'bg-white text-green-700 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {moneda}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[10px] text-gray-400">1 EUR = {Number(eurUsd).toFixed(4)} USD</span>
             </div>
           </div>
           <div className="h-64">
-            {(data.facturacion_por_mes || []).length > 0 ? (
+            {tieneFacturacion ? (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.facturacion_por_mes} margin={{ top: 5, right: 10 }}>
+                <AreaChart data={facturacionPorMes} margin={{ top: 5, right: 10 }}>
                   <defs>
                     <linearGradient id="gradFact" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
@@ -1353,18 +1508,19 @@ export default function AdminDashboard() {
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
                   <XAxis dataKey="mes" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 12 }} tickFormatter={v => `€${v}`} />
+                  <YAxis tick={{ fontSize: 12 }} tickFormatter={v => `${monedaFacturacion === 'USD' ? '$' : '€'}${v}`} />
                   <Tooltip content={({ active, payload, label }) => {
                     if (!active || !payload?.length) return null
+                    const point = payload[0]?.payload
                     return (
                       <div className="bg-white rounded-lg shadow-lg border px-3 py-2 text-xs">
                         <p className="font-medium text-gray-700">{label}</p>
-                        <p className="text-green-600">Facturación: <span className="font-bold">€{payload[0]?.value?.toLocaleString()}</span></p>
-                        <p className="text-gray-500">Facturas: {payload[0]?.payload?.facturas}</p>
+                        <p className="text-green-600">Facturación {monedaFacturacion}: <span className="font-bold">{monedaFacturacion === 'USD' ? '$' : '€'}{Number(point?.facturacion || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></p>
+                        <p className="text-gray-500">Facturas: {point?.facturas}</p>
                       </div>
                     )
                   }} />
-                  <Area type="monotone" dataKey="facturacion" name="Facturación" stroke="#10b981" fill="url(#gradFact)" strokeWidth={2} />
+                  <Area type="monotone" dataKey="facturacion" name={`Facturación ${monedaFacturacion}`} stroke="#10b981" fill="url(#gradFact)" strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -1378,7 +1534,10 @@ export default function AdminDashboard() {
 
       {/* ── Fila 4: Tendencia empresas + Actividad sistema ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        <ChartCard title="Empresas ingresadas — últimos 12 meses">
+        <ChartCard
+          title={`Empresas ingresadas — ${periodoTendenciaLabel}`}
+          headerRight={controlesTendencia('empresas_tendencia', 'Detalle de empresas ingresadas', 'empresas_ingresadas')}
+        >
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data.empresas_por_mes || []} margin={{ top: 5, right: 10 }}>
@@ -1398,7 +1557,10 @@ export default function AdminDashboard() {
           </div>
         </ChartCard>
 
-        <ChartCard title="Actividad del sistema — últimos 30 días">
+        <ChartCard
+          title={`Actividad del sistema — ${periodoTendenciaLabel}`}
+          headerRight={controlesTendencia('actividad_diaria', 'Actividad diaria del sistema', 'actividad_sistema')}
+        >
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.actividad_diaria || []} margin={{ top: 5, right: 10 }}>
@@ -1415,7 +1577,10 @@ export default function AdminDashboard() {
 
       {/* ── Fila 5: Actividad usuarios ── */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6">
-        <ChartCard title="Actividad por Usuario — últimos 30 días">
+        <ChartCard
+          title={`Actividad por Usuario — ${periodoTendenciaLabel}`}
+          headerRight={controlesTendencia('actividad_usuarios', 'Actividad por usuario', 'actividad_por_usuario')}
+        >
           {(data.actividad_usuarios || []).length > 0 ? (
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
@@ -1558,6 +1723,8 @@ export default function AdminDashboard() {
         title={dashboardDetalleTitle}
         tipo={dashboardDetalleTipo}
         rows={dashboardDetalleRows}
+        page={dashboardDetallePage}
+        onChangePage={setDashboardDetallePage}
         loading={dashboardDetalleLoading}
         exporting={dashboardDetalleExporting}
         desde={dashboardDetalleDesde}
