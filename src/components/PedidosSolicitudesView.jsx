@@ -115,6 +115,7 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
 
   // Filtros avanzados
   const [showFiltrosAvanzados, setShowFiltrosAvanzados] = useState(false)
+  const [filtrosOpcionesCargadas, setFiltrosOpcionesCargadas] = useState(false)
   const [filtroSolicitante, setFiltroSolicitante] = useState('')
   const [filtroCliente, setFiltroCliente] = useState('')
   const [solicitantesFiltro, setSolicitantesFiltro] = useState([])
@@ -182,8 +183,6 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
   const [balanceProgressDone, setBalanceProgressDone] = useState(false)
   const [loadingBalanceAntecedentes, setLoadingBalanceAntecedentes] = useState(false)
   const [expandedBalanceHistoryId, setExpandedBalanceHistoryId] = useState(null)
-  const [antecedenteCountBySolicitud, setAntecedenteCountBySolicitud] = useState({})
-  const [hasBalanceBySolicitud, setHasBalanceBySolicitud] = useState({})
   const [deletingAntecedenteId, setDeletingAntecedenteId] = useState(null)
   const [pendingDeleteAntecedente, setPendingDeleteAntecedente] = useState(null)
   const [showMonitoreoHistorialModal, setShowMonitoreoHistorialModal] = useState(false)
@@ -468,24 +467,35 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
     }
   }
 
-  // Cargar clientes para filtro al inicio
+  // Cargar opciones de filtros avanzados solo cuando se abre el panel.
   useEffect(() => {
+    if (!showFiltrosAvanzados || filtrosOpcionesCargadas) return undefined
+
+    let cancelled = false
     const loadClientesFiltro = async () => {
       try {
         const [resClientes, resSolicitantes] = await Promise.all([
           axios.get('/api/admin/usuarios-pedidos', { params: { per_page: 500, only_with_solicitudes: 'true' } }),
           axios.get('/api/admin/usuarios-pedidos', { params: { per_page: 500, include_staff: 'true' } }),
         ])
-        if (resClientes.data.success && resClientes.data.usuarios) {
+        if (cancelled) return
+        const clientesOk = Boolean(resClientes.data.success && resClientes.data.usuarios)
+        const solicitantesOk = Boolean(resSolicitantes.data.success && resSolicitantes.data.usuarios)
+        if (clientesOk) {
           setClientesFiltro(resClientes.data.usuarios)
         }
-        if (resSolicitantes.data.success && resSolicitantes.data.usuarios) {
+        if (solicitantesOk) {
           setSolicitantesFiltro(resSolicitantes.data.usuarios)
         }
+        if (clientesOk && solicitantesOk) setFiltrosOpcionesCargadas(true)
       } catch { /* ignore */ }
     }
     loadClientesFiltro()
-  }, [])
+
+    return () => {
+      cancelled = true
+    }
+  }, [showFiltrosAvanzados, filtrosOpcionesCargadas])
 
   const reloadStats = async () => {
     try {
@@ -797,28 +807,6 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
     }
   }
 
-  const fetchBalanceAntecedentesCount = async (solicitudId) => {
-    if (!solicitudId) return 0
-    try {
-      const res = await axios.get(`/api/pedidos-solicitudes/${solicitudId}/balance-antecedentes`)
-      if (!res.data?.success) return 0
-      return Array.isArray(res.data.items) ? res.data.items.length : 0
-    } catch {
-      return 0
-    }
-  }
-
-  const fetchEmpresaHasBalances = async (empresaId) => {
-    if (!empresaId) return false
-    try {
-      const res = await axios.get(`/api/empresas/${empresaId}/balances`)
-      if (!res.data?.success) return false
-      return Array.isArray(res.data.balances) && res.data.balances.length > 0
-    } catch {
-      return false
-    }
-  }
-
   const openBalanceAntecedentesModal = (solicitud) => {
     if (!solicitud) return
     setExpandedBalanceHistoryId(null)
@@ -894,13 +882,8 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
       const balances = allPeriods.length > 0 ? allPeriods : currentPeriod
 
       if (!balances.length) {
-        const antecedenteCount = await fetchBalanceAntecedentesCount(solicitud.id)
-        const hasEmpresaBalance = await fetchEmpresaHasBalances(empresaId)
-        if (extractRes.data?.antecedente_guardado || antecedenteCount > 0) {
+        if (extractRes.data?.antecedente_guardado) {
           toast.success('PDF guardado como antecedente. No se detectaron datos contables para cargar balance.')
-          await loadBalanceAntecedentes(solicitud.id)
-          setAntecedenteCountBySolicitud(prev => ({ ...prev, [solicitud.id]: antecedenteCount }))
-          setHasBalanceBySolicitud(prev => ({ ...prev, [solicitud.id]: antecedenteCount > 0 || hasEmpresaBalance }))
           completedSuccessfully = true
           return
         }
@@ -922,11 +905,6 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
 
       const asociadoMsg = extractRes.data?.antecedente_guardado ? ' y PDF asociado como antecedente' : ''
       toast.success(`Balance cargado: ${saveRes.data.saved || 0} período(s) guardado(s)${asociadoMsg}`)
-      await loadBalanceAntecedentes(solicitud.id)
-      const newCount = await fetchBalanceAntecedentesCount(solicitud.id)
-      const hasEmpresaBalance = await fetchEmpresaHasBalances(empresaId)
-      setAntecedenteCountBySolicitud(prev => ({ ...prev, [solicitud.id]: newCount }))
-      setHasBalanceBySolicitud(prev => ({ ...prev, [solicitud.id]: newCount > 0 || hasEmpresaBalance }))
       completedSuccessfully = true
     } catch (err) {
       toast.error(err.response?.data?.error || 'Error al subir y procesar balance PDF')
@@ -1085,12 +1063,6 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
       const solicitudId = balanceAntecedentesSolicitud.id
       await loadBalanceAntecedentes(solicitudId)
 
-      const newCount = await fetchBalanceAntecedentesCount(solicitudId)
-      const empresaId = balanceAntecedentesSolicitud.empresa_id || balanceAntecedentesSolicitud.empresa_modelo_id
-      const hasEmpresaBalance = await fetchEmpresaHasBalances(empresaId)
-      setAntecedenteCountBySolicitud(prev => ({ ...prev, [solicitudId]: newCount }))
-      setHasBalanceBySolicitud(prev => ({ ...prev, [solicitudId]: newCount > 0 || hasEmpresaBalance }))
-
       if (expandedBalanceHistoryId === item.id) {
         setExpandedBalanceHistoryId(null)
       }
@@ -1117,44 +1089,6 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
       setExpandedBalanceHistoryId(null)
     }
   }, [showBalanceAntecedentesModal])
-
-  useEffect(() => {
-    let cancelled = false
-
-    const loadVisibleAntecedentesCount = async () => {
-      const rows = solicitudes.filter((s) => s?.id)
-      if (rows.length === 0) {
-        setAntecedenteCountBySolicitud({})
-        setHasBalanceBySolicitud({})
-        return
-      }
-
-      const results = await Promise.all(rows.map(async (sol) => {
-        const count = await fetchBalanceAntecedentesCount(sol.id)
-        const empresaId = sol.empresa_id || sol.empresa_modelo_id
-        const hasBalance = await fetchEmpresaHasBalances(empresaId)
-        return { id: sol.id, count, hasBalance }
-      }))
-
-      if (cancelled) return
-
-      const countMap = {}
-      const hasBalanceMap = {}
-      results.forEach(({ id, count, hasBalance }) => {
-        countMap[id] = count
-        hasBalanceMap[id] = count > 0 || Boolean(hasBalance)
-      })
-
-      setAntecedenteCountBySolicitud(countMap)
-      setHasBalanceBySolicitud(hasBalanceMap)
-    }
-
-    loadVisibleAntecedentesCount()
-
-    return () => {
-      cancelled = true
-    }
-  }, [solicitudes])
 
   const goToPage = (p) => {
     if (p >= 1 && p <= pagination.total_pages) {
@@ -1854,8 +1788,6 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                   const esApi = sol.tipo_solicitud === 'api' || (sol.notas || '').toLowerCase().includes('solicitar api')
                   const puedeCompletar = Boolean(sol.empresa_id || sol.empresa_modelo_id)
                   const canUploadBalance = Boolean(sol.empresa_id || sol.empresa_modelo_id)
-                  const antecedentesCount = antecedenteCountBySolicitud[sol.id] || 0
-                  const hasBalance = Boolean(hasBalanceBySolicitud[sol.id])
 
                   const fechaFin = sol.fecha_fin || (sol.estado === 'completada' || sol.estado === 'cancelada' ? sol.updated_at : null)
                   const monitoreoStatusBadge = getMonitoreoStatusBadge(sol)
@@ -2041,20 +1973,13 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          {(antecedentesCount > 0 || hasBalance) && (
-                            <button
-                              onClick={() => openBalanceAntecedentesModal(sol)}
-                              className="relative p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
-                              title={antecedentesCount > 0 ? `Balance General (${antecedentesCount})` : 'Balance General cargado'}
-                            >
-                              <Scale className="h-4 w-4" />
-                              {antecedentesCount > 1 && (
-                                <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 inline-flex items-center justify-center rounded-full bg-emerald-600 text-white text-[9px] leading-none">
-                                  {antecedentesCount}
-                                </span>
-                              )}
-                            </button>
-                          )}
+                          <button
+                            onClick={() => openBalanceAntecedentesModal(sol)}
+                            className="relative p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                            title="Ver antecedentes del balance"
+                          >
+                            <Scale className="h-4 w-4" />
+                          </button>
                           <div className="relative" ref={actionDropdownId === sol.id ? dropdownRef : null}>
                             <button
                               onClick={(e) => handleOpenDropdown(e, sol.id)}
