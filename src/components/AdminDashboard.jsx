@@ -862,6 +862,19 @@ export default function AdminDashboard() {
     name: ESTADO_LABELS[s.estado] || s.estado,
     fill: ESTADO_COLORS[s.estado] || '#9ca3af'
   }))
+  const solicitudesEstados = data.solicitudes_hoy || []
+  const estadosBaseSolicitudes = ['pendiente', 'en_proceso', 'completada']
+  const estadosConDetalle = ['pendiente', 'en_proceso', 'completada', 'cancelada']
+  const filasSolicitudes = [
+    ...estadosBaseSolicitudes.map(estado => (
+      solicitudesEstados.find(item => item.estado === estado) || { estado, cantidad: 0 }
+    )),
+    ...solicitudesEstados.filter(item => !estadosBaseSolicitudes.includes(item.estado)),
+  ]
+  const totalSolicitudesPeriodo = solicitudesEstados.reduce(
+    (total, item) => total + Number(item.cantidad || 0),
+    0
+  )
 
   return (
     <div className="space-y-6">
@@ -1325,38 +1338,51 @@ export default function AdminDashboard() {
           }
         >
           <div className="h-64">
-            {(data.solicitudes_hoy || []).length > 0 ? (
-              <div className="space-y-3 pt-2">
-                {['pendiente', 'en_proceso', 'completada'].map(estado => {
-                  const sourceRows = data.solicitudes_hoy || []
-                  const item = sourceRows.find(s => s.estado === estado)
-                  const cantidad = item?.cantidad || 0
-                  const colors = { pendiente: '#f59e0b', en_proceso: '#3b82f6', completada: '#10b981' }
-                  const labels = { pendiente: 'Pendientes', en_proceso: 'En Proceso', completada: 'Completadas' }
-                  const total = sourceRows.reduce((a, b) => a + (b.cantidad || 0), 0) || 1
-                  const pct = (cantidad / total * 100).toFixed(0)
-                  return (
-                    <button
-                      key={estado}
-                      onClick={() => openDashboardDetalle('solicitudes', `Solicitudes ${labels[estado]}`, { estado })}
-                      className="w-full flex items-center gap-3 text-left hover:bg-gray-50 rounded-lg px-1 py-1"
-                    >
-                      <div className="w-24 text-xs font-medium text-gray-600">{labels[estado]}</div>
-                      <div className="flex-1 h-8 bg-gray-100 rounded-lg overflow-hidden relative">
-                        <div 
-                          className="h-full rounded-lg transition-all duration-500"
-                          style={{ width: `${Math.max(pct, 2)}%`, backgroundColor: colors[estado] }}
-                        />
-                        <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-gray-700">
-                          {cantidad}
-                        </span>
+            {solicitudesEstados.length > 0 ? (
+              <div className="flex h-full flex-col pt-2">
+                <div className="max-h-48 flex-1 space-y-3 overflow-y-auto pr-1">
+                  {filasSolicitudes.map(item => {
+                    const estado = item.estado
+                    const cantidad = Number(item.cantidad || 0)
+                    const label = ESTADO_LABELS[estado]
+                      || (estado
+                        ? String(estado).replace(/_/g, ' ').replace(/^\w/, letra => letra.toUpperCase())
+                        : 'Sin estado')
+                    const porcentaje = totalSolicitudesPeriodo
+                      ? (cantidad / totalSolicitudesPeriodo * 100).toFixed(0)
+                      : 0
+                    const fila = (
+                      <div className="flex w-full items-center gap-3 px-1 py-1 text-left">
+                        <div className="w-24 shrink-0 truncate text-xs font-medium text-gray-600" title={label}>{label}</div>
+                        <div className="relative h-8 flex-1 overflow-hidden rounded-lg bg-gray-100">
+                          <div
+                            className="h-full rounded-lg transition-all duration-500"
+                            style={{ width: `${Math.max(porcentaje, 2)}%`, backgroundColor: ESTADO_COLORS[estado] || '#9ca3af' }}
+                          />
+                          <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-gray-700">
+                            {cantidad}
+                          </span>
+                        </div>
                       </div>
-                    </button>
-                  )
-                })}
+                    )
+
+                    return estadosConDetalle.includes(estado) ? (
+                      <button
+                        key={estado || 'sin_estado'}
+                        type="button"
+                        onClick={() => openDashboardDetalle('solicitudes', `Solicitudes ${label}`, { estado })}
+                        className="w-full rounded-lg text-left hover:bg-gray-50"
+                      >
+                        {fila}
+                      </button>
+                    ) : (
+                      <div key={estado || 'sin_estado'}>{fila}</div>
+                    )
+                  })}
+                </div>
                 <div className="pt-2 border-t mt-3 flex justify-between text-sm">
                   <span className="text-gray-500">Total {RESUMEN_LABELS[periodoResumenSolicitudes]?.toLowerCase() || 'período'}</span>
-                  <span className="font-bold">{(data.solicitudes_hoy || []).reduce((a, b) => a + (b.cantidad || 0), 0)}</span>
+                  <span className="font-bold">{totalSolicitudesPeriodo}</span>
                 </div>
               </div>
             ) : (
