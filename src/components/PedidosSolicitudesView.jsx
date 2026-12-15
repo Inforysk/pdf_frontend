@@ -141,9 +141,7 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
   const [monitoreoFacturar, setMonitoreoFacturar] = useState(true) // true = facturar con precio configurado, false = precio 0
   const [monitoreoPrepagos, setMonitoreoPrepagos] = useState([])
   const [loadingMonitoreoPrepagos, setLoadingMonitoreoPrepagos] = useState(false)
-  const [monitoreoPrepagoModo, setMonitoreoPrepagoModo] = useState('existing')
   const [monitoreoPrepagoId, setMonitoreoPrepagoId] = useState('')
-  const [monitoreoPrepagoTotal, setMonitoreoPrepagoTotal] = useState('')
   const [monitoreoPrepagoTotalFacturado, setMonitoreoPrepagoTotalFacturado] = useState('')
   const [prioridadEditModal, setPrioridadEditModal] = useState(null)
   const [confirmarPrioridadModal, setConfirmarPrioridadModal] = useState(null)
@@ -263,12 +261,21 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
     const usados = Number(item?.usados || 0)
     const total = Number(item?.total_cupo || 0)
     const disponibles = Number(item?.disponibles || 0)
-    const informePrincipal = item?.solicitud_padre_id
-      ? `Informe principal #${item.solicitud_padre_id}: ${item.solicitud_padre_nombre || 'Razón social no informada'}`
-      : `Prepago #${item.id}: informe principal no identificado`
+    const informePrincipal = `Padre #${item.solicitud_padre_id}: ${item.solicitud_padre_nombre || 'Razón social no informada'}`
     const cuit = item?.solicitud_padre_cuit ? ` · ${item.solicitud_padre_cuit}` : ''
-    return `${informePrincipal}${cuit} · ${usados}/${total} usados · ${disponibles} disponibles`
+    const estadoFactura = String(item?.solicitud_padre_factura_estado_pago || '').trim().toLowerCase()
+    const factura = item?.solicitud_padre_factura_numero
+      ? ` · Factura ${item.solicitud_padre_factura_numero} ${estadoFactura || 'sin estado'}`
+      : estadoFactura
+        ? ` · Factura ${estadoFactura}`
+        : ' · Sin factura'
+    return `${informePrincipal}${cuit}${factura} · ${usados}/${total} usados · ${disponibles} cupos libres`
   }
+
+  const isAvailableMonitoreoParent = (item) => (
+    Number(item?.disponibles || 0) > 0
+    && Number(item?.solicitud_padre_id) > 0
+  )
 
   const normalizarMesInput = (value) => {
     const raw = String(value || '').trim().toLowerCase()
@@ -763,7 +770,7 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
     } else {
       payload.facturar_monitoreo = false
       if (!prioridadEditModal.prepagoId) {
-        toast.error('Seleccioná un prepago disponible que ya esté pagado')
+        toast.error('Seleccioná un paquete de monitoreo con cupos disponibles')
         return
       }
       payload.monitoreo_prepago_id = Number(prioridadEditModal.prepagoId)
@@ -1366,26 +1373,16 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
       }
 
       if (prioridadSeleccionada === 'monitoreo' && !monitoreoFacturar) {
-        if (monitoreoPrepagoModo === 'existing') {
-          const prepagoDisponible = monitoreoPrepagos.some(item => (
-            Number(item?.id) === Number(monitoreoPrepagoId)
-            && Number(item?.disponibles || 0) > 0
-          ))
-          if (!prepagoDisponible) {
-            toast.error('Seleccioná un prepago existente con cupo disponible')
-            setCreandoSolicitud(false)
-            return
-          }
-          payload.monitoreo_prepago_id = Number(monitoreoPrepagoId)
-        } else {
-          const total = Number(monitoreoPrepagoTotal)
-          if (!Number.isInteger(total) || total < 1) {
-            toast.error('Ingresá un total válido de monitoreos prepagados')
-            setCreandoSolicitud(false)
-            return
-          }
-          payload.monitoreo_prepago_total_cupo = total
+        const prepagoDisponible = monitoreoPrepagos.some(item => (
+          Number(item?.id) === Number(monitoreoPrepagoId)
+          && isAvailableMonitoreoParent(item)
+        ))
+        if (!prepagoDisponible) {
+          toast.error('Seleccioná un informe principal con cupos disponibles')
+          setCreandoSolicitud(false)
+          return
         }
+        payload.monitoreo_prepago_id = Number(monitoreoPrepagoId)
       }
 
       const res = await axios.post('/api/pedidos-solicitudes', {
@@ -1421,9 +1418,7 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
     setPrioridadSeleccionada('normal')
     setMonitoreoFacturar(true)
     setMonitoreoPrepagos([])
-    setMonitoreoPrepagoModo('existing')
     setMonitoreoPrepagoId('')
-    setMonitoreoPrepagoTotal('')
     setMonitoreoPrepagoTotalFacturado('')
     setPrioridadEditModal(null)
     setShowConfirmacion(false)
@@ -2925,9 +2920,7 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                               setPrioridadSeleccionada(e.target.value)
                               if (e.target.value !== 'monitoreo') {
                                 setMonitoreoFacturar(true)
-                                setMonitoreoPrepagoModo('existing')
                                 setMonitoreoPrepagoId('')
-                                setMonitoreoPrepagoTotal('')
                                 setMonitoreoPrepagoTotalFacturado('')
                               }
                             }}
@@ -2948,19 +2941,19 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                                 monitoreoFacturar ? 'border-indigo-500 bg-indigo-50 text-indigo-700 font-medium' : 'border-gray-200 text-gray-600'
                               }`}>
                                 <input type="radio" name="facturarMonitoreo" checked={monitoreoFacturar} onChange={() => setMonitoreoFacturar(true)} className="hidden" />
-                                Sí, facturar (precio configurado)
+                                Sí, dejar facturable (precio configurado)
                               </label>
                               <label className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer text-sm ${
                                 !monitoreoFacturar ? 'border-indigo-500 bg-indigo-50 text-indigo-700 font-medium' : 'border-gray-200 text-gray-600'
                               }`}>
                                 <input type="radio" name="facturarMonitoreo" checked={!monitoreoFacturar} onChange={() => setMonitoreoFacturar(false)} className="hidden" />
-                                No, ya pagado (monto $0)
+                                No, incluido en paquete (monto $0)
                               </label>
                             </div>
 
                             {monitoreoFacturar && (
                               <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-1">
-                                <label className="text-xs text-gray-600">Máximo asociados para este pago</label>
+                                <label className="text-xs text-gray-600">Cupos incluidos al facturar este monitoreo</label>
                                 <input
                                   type="number"
                                   min="1"
@@ -2971,66 +2964,43 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                                   placeholder="Ej: 4"
                                 />
                                 <p className="text-xs text-gray-500">
-                                  Esta solicitud quedará como 1/{Number(monitoreoPrepagoTotalFacturado) > 0 ? Number(monitoreoPrepagoTotalFacturado) : '?' }.
+                                  Esta solicitud será el informe principal (1/{Number(monitoreoPrepagoTotalFacturado) > 0 ? Number(monitoreoPrepagoTotalFacturado) : '?' }). Podrás asociar solicitudes hijas con los cupos disponibles aunque la factura esté pendiente o aún no se haya emitido.
                                 </p>
                               </div>
                             )}
 
                             {!monitoreoFacturar && (
                               <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-2">
-                                <div className="flex flex-wrap gap-2 text-xs">
-                                  <button
-                                    type="button"
-                                    onClick={() => setMonitoreoPrepagoModo('existing')}
-                                    className={`px-2 py-1 rounded border ${monitoreoPrepagoModo === 'existing' ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-white border-gray-200 text-gray-600'}`}
+                                <div>
+                                  <label className="text-xs font-medium text-gray-700">Informe principal (padre)</label>
+                                  <select
+                                    value={monitoreoPrepagoId}
+                                    onChange={(e) => setMonitoreoPrepagoId(e.target.value)}
+                                    disabled={loadingMonitoreoPrepagos || !monitoreoPrepagos.some(isAvailableMonitoreoParent)}
+                                    className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white disabled:bg-gray-100"
                                   >
-                                    Usar prepago existente
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setMonitoreoPrepagoModo('new')}
-                                    className={`px-2 py-1 rounded border ${monitoreoPrepagoModo === 'new' ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-white border-gray-200 text-gray-600'}`}
-                                  >
-                                    Crear nuevo prepago
-                                  </button>
+                                    <option value="">{loadingMonitoreoPrepagos ? 'Cargando informes principales...' : 'Seleccionar informe principal...'}</option>
+                                    {monitoreoPrepagos.filter(isAvailableMonitoreoParent).map((item) => (
+                                      <option key={item.id} value={item.id}>{formatPrepagoOptionLabel(item)}</option>
+                                    ))}
+                                  </select>
+                                  {loadingMonitoreoPrepagos && <p className="text-xs text-gray-500 mt-1">Cargando prepagos disponibles...</p>}
+                                  {!loadingMonitoreoPrepagos && !monitoreoPrepagos.some(isAvailableMonitoreoParent) && (
+                                    <p className="text-xs text-amber-700 mt-1">No hay informes principales con cupos disponibles para este cliente.</p>
+                                  )}
+                                  <p className="text-xs text-gray-600">
+                                    Esta solicitud quedará asociada como hija y consumirá el siguiente cupo disponible. El estado de la factura del padre no impide registrar el vínculo.
+                                  </p>
+                                  {(() => {
+                                    const selected = monitoreoPrepagos.find(item => Number(item?.id) === Number(monitoreoPrepagoId))
+                                    if (!selected) return null
+                                    return (
+                                      <p className="text-xs font-medium text-indigo-800">
+                                        Se asignará el cupo {Number(selected.usados || 0) + 1}/{selected.total_cupo} del padre #{selected.solicitud_padre_id}.
+                                      </p>
+                                    )
+                                  })()}
                                 </div>
-
-                                {monitoreoPrepagoModo === 'existing' ? (
-                                  <div>
-                                    <label className="text-xs text-gray-600">Prepago disponible ya pagado</label>
-                                    <select
-                                      value={monitoreoPrepagoId}
-                                      onChange={(e) => setMonitoreoPrepagoId(e.target.value)}
-                                      disabled={loadingMonitoreoPrepagos || !monitoreoPrepagos.some(item => Number(item?.disponibles || 0) > 0)}
-                                      className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white disabled:bg-gray-100"
-                                    >
-                                      <option value="">{loadingMonitoreoPrepagos ? 'Cargando prepagos...' : 'Seleccionar prepago disponible...'}</option>
-                                      {monitoreoPrepagos.filter(item => Number(item?.disponibles || 0) > 0).map((item) => (
-                                        <option key={item.id} value={item.id}>{formatPrepagoOptionLabel(item)}</option>
-                                      ))}
-                                    </select>
-                                    {loadingMonitoreoPrepagos && <p className="text-xs text-gray-500 mt-1">Cargando prepagos...</p>}
-                                    {!loadingMonitoreoPrepagos && !monitoreoPrepagos.some(item => Number(item?.disponibles || 0) > 0) && (
-                                      <p className="text-xs text-amber-600 mt-1">No hay prepagos con cupo disponible para este cliente.</p>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <div>
-                                    <label className="text-xs text-gray-600">Total de monitoreos ya pagados</label>
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      step="1"
-                                      value={monitoreoPrepagoTotal}
-                                      onChange={(e) => setMonitoreoPrepagoTotal(e.target.value)}
-                                      className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white"
-                                      placeholder="Ej: 4"
-                                    />
-                                    <p className="text-xs text-gray-500 mt-1">
-                                      Esta solicitud tomará el primer cupo: 1/{Number(monitoreoPrepagoTotal) > 0 ? Number(monitoreoPrepagoTotal) : '?'}.
-                                    </p>
-                                  </div>
-                                )}
                               </div>
                             )}
                           </div>

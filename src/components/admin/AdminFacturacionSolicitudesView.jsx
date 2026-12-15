@@ -534,7 +534,13 @@ export default function AdminFacturacionSolicitudesView() {
       ? `Informe principal #${item.solicitud_padre_id}: ${item.solicitud_padre_nombre || 'Razón social no informada'}`
       : `Prepago #${item.id}: informe principal no identificado`
     const cuit = item?.solicitud_padre_cuit ? ` · ${item.solicitud_padre_cuit}` : ''
-    return `${informePrincipal}${cuit} · ${usados}/${total} usados · ${disponibles} disponibles`
+    const estadoFactura = String(item?.solicitud_padre_factura_estado_pago || '').trim().toLowerCase()
+    const factura = item?.solicitud_padre_factura_numero
+      ? ` · Factura ${item.solicitud_padre_factura_numero} ${estadoFactura || 'sin estado'}`
+      : estadoFactura
+        ? ` · Factura ${estadoFactura}`
+        : ' · Sin factura'
+    return `${informePrincipal}${cuit}${factura} · ${usados}/${total} usados · ${disponibles} disponibles`
   }
 
   const handlePrioridadChange = async (sol, nuevaPrioridad) => {
@@ -611,7 +617,7 @@ export default function AdminFacturacionSolicitudesView() {
         toast.error(res.data?.error || 'No se pudo actualizar la prioridad')
         return
       }
-      toast.success(modal.facturar ? 'Monitoreo facturable actualizado' : 'Monitoreo asociado al prepago pagado')
+      toast.success(modal.facturar ? 'Monitoreo facturable actualizado' : 'Monitoreo asociado al paquete')
       setPrioridadEditModal(null)
       await loadData()
     } catch (err) {
@@ -2563,8 +2569,8 @@ export default function AdminFacturacionSolicitudesView() {
                     onClick={() => setPrioridadEditModal(prev => ({ ...prev, facturar: false }))}
                     className={`rounded-lg border p-3 text-left ${!prioridadEditModal.facturar ? 'border-emerald-500 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300' : 'border-gray-200 hover:bg-gray-50'}`}
                   >
-                    <span className="block text-sm font-semibold">No, ya pagado</span>
-                    <span className="mt-1 block text-xs text-gray-600">Importe $0; requiere asociar un cupo pagado.</span>
+                    <span className="block text-sm font-semibold">No, incluido en paquete</span>
+                    <span className="mt-1 block text-xs text-gray-600">Importe $0; requiere asociar un cupo disponible.</span>
                   </button>
                 </div>
               </fieldset>
@@ -2593,7 +2599,7 @@ export default function AdminFacturacionSolicitudesView() {
                 </div>
               ) : (
                 <div className="space-y-2 rounded-lg border border-emerald-100 bg-emerald-50/50 p-3">
-                  <label className="mb-1 block text-xs text-gray-700" htmlFor="billing-monitoring-existing-package">Prepago disponible ya pagado</label>
+                  <label className="mb-1 block text-xs text-gray-700" htmlFor="billing-monitoring-existing-package">Paquete de monitoreo con cupos disponibles</label>
                   <select
                     id="billing-monitoring-existing-package"
                     value={prioridadEditModal.prepagoId}

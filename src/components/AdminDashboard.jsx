@@ -729,22 +729,18 @@ export default function AdminDashboard() {
   
   const handlePeriodoChange = (nuevoPeriodo) => {
     setPeriodoFacturacion(nuevoPeriodo)
-    loadDashboard(nuevoPeriodo, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes)
   }
 
   const handlePeriodoEmpresasChange = (nuevoPeriodo) => {
     setPeriodoResumenEmpresas(nuevoPeriodo)
-    loadDashboard(periodoFacturacion, nuevoPeriodo, periodoResumenSolicitudes, periodoResumenClientes)
   }
 
   const handlePeriodoSolicitudesChange = (nuevoPeriodo) => {
     setPeriodoResumenSolicitudes(nuevoPeriodo)
-    loadDashboard(periodoFacturacion, periodoResumenEmpresas, nuevoPeriodo, periodoResumenClientes)
   }
 
   const handlePeriodoClientesChange = (nuevoPeriodo) => {
     setPeriodoResumenClientes(nuevoPeriodo)
-    loadDashboard(periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, nuevoPeriodo)
   }
 
   const handlePeriodoTendenciasChange = (nuevoPeriodo) => {
