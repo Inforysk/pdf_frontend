@@ -380,6 +380,19 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
     return !sol?.facturado
   }
 
+  const esPadreMonitoreo = (sol = {}) => Number(sol?.monitoreo_prepago_uso_numero || 0) === 1
+
+  const monitoreoPadreTieneHijos = (sol = {}) => (
+    Number(sol?.monitoreo_prepago_id || 0) > 0
+    && esPadreMonitoreo(sol)
+    && Number(sol?.monitoreo_prepago_usados || 0) > 1
+  )
+
+  const prioridadBloqueadaPorMonitoreo = (sol = {}) => (
+    (sol?.prioridad || '').toLowerCase() === 'monitoreo'
+    && monitoreoPadreTieneHijos(sol)
+  )
+
   const canEditarEstadoByFacturacion = (sol = {}) => canEditarPrioridadByFacturacion(sol)
 
   const getBloqueoFacturacionBadge = (sol = {}) => {
@@ -730,21 +743,21 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
       return
     }
 
-    const monitoreoPrepagoId = Number(sol.monitoreo_prepago_id || 0)
-    const monitoreoUsoNumero = Number(sol.monitoreo_prepago_uso_numero || 0)
-    const monitoreoUsados = Number(sol.monitoreo_prepago_usados || 0)
-    const prioridadBloqueadaMonitoreo =
-      (sol.prioridad || '').toLowerCase() === 'monitoreo'
-      && monitoreoPrepagoId > 0
-      && (monitoreoUsoNumero > 1 || monitoreoUsados > 1)
-
-    if (prioridadBloqueadaMonitoreo) {
-      toast.error('No se puede cambiar: este monitoreo ya tiene solicitudes asociadas en el mismo prepago')
+    if (prioridadBloqueadaPorMonitoreo(sol)) {
+      toast.error('No se puede cambiar: el informe principal tiene solicitudes asociadas en el mismo prepago')
       return
     }
 
     if (nuevaPrioridad !== 'monitoreo') {
-      setConfirmarPrioridadModal({ sol, nuevaPrioridad })
+      const desvinculaMonitoreoPrepago =
+        (sol.prioridad || '').toLowerCase() === 'monitoreo'
+        && Number(sol.monitoreo_prepago_id || 0) > 0
+      setConfirmarPrioridadModal({
+        sol,
+        nuevaPrioridad,
+        desvinculaMonitoreoPrepago,
+        desvinculaPadrePrepago: desvinculaMonitoreoPrepago && esPadreMonitoreo(sol),
+      })
       return
     }
 
@@ -1794,17 +1807,11 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                   const prioridadEditablePorFacturacion = canEditarPrioridadByFacturacion(sol)
                   const estadoEditablePorFacturacion = canEditarEstadoByFacturacion(sol)
                   const bloqueoFacturacionBadge = getBloqueoFacturacionBadge(sol)
-                  const monitoreoPrepagoId = Number(sol.monitoreo_prepago_id || 0)
-                  const monitoreoUsoNumero = Number(sol.monitoreo_prepago_uso_numero || 0)
-                  const monitoreoUsados = Number(sol.monitoreo_prepago_usados || 0)
-                  const prioridadBloqueadaMonitoreo =
-                    (sol.prioridad || '').toLowerCase() === 'monitoreo'
-                    && monitoreoPrepagoId > 0
-                    && (monitoreoUsoNumero > 1 || monitoreoUsados > 1)
+                  const prioridadBloqueadaMonitoreo = prioridadBloqueadaPorMonitoreo(sol)
                   const prioridadDeshabilitada = !prioridadEditablePorFacturacion || prioridadBloqueadaMonitoreo
                   const prioridadDisabledTitle = !prioridadEditablePorFacturacion
                     ? `Bloqueada por facturación: ${getFacturaEstadoPago(sol)}`
-                    : (prioridadBloqueadaMonitoreo ? 'Bloqueada: este monitoreo ya tiene solicitudes asociadas' : '')
+                    : (prioridadBloqueadaMonitoreo ? 'Bloqueada: el informe principal tiene solicitudes asociadas' : '')
                   const estadoDisabledTitle = !estadoEditablePorFacturacion
                     ? `Bloqueada por facturación: ${getFacturaEstadoPago(sol)}`
                     : ''
@@ -3069,6 +3076,17 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                 {' → '}
                 {({ normal: 'Normal', urgente: 'Urgente', '72h': '72 Horas', monitoreo: 'Monitoreo' }[confirmarPrioridadModal.nuevaPrioridad])}
               </div>
+              {confirmarPrioridadModal.desvinculaMonitoreoPrepago && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                  <p className="font-semibold">Esta solicitud se desligará del prepago.</p>
+                  <p className="mt-1">
+                    {confirmarPrioridadModal.desvinculaPadrePrepago
+                      ? 'Se liberará el cupo y dejará de ser el informe principal de ese paquete.'
+                      : 'Se liberará únicamente el cupo de esta solicitud; el informe principal y las demás solicitudes asociadas no cambiarán.'}
+                  </p>
+                  <p className="mt-1">Se aplicará el precio correspondiente a la nueva prioridad.</p>
+                </div>
+              )}
               <p className="text-xs text-gray-500">El cambio se aplicará al confirmar.</p>
             </div>
             <div className="flex justify-end gap-2 border-t bg-gray-50 px-5 py-4">

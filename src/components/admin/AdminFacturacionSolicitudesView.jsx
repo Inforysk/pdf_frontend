@@ -201,6 +201,7 @@ export default function AdminFacturacionSolicitudesView() {
 
   useEffect(() => {
     loadUsuarios()
+    loadTasaCambio()
   }, [])
 
   useEffect(() => {
@@ -215,6 +216,25 @@ export default function AdminFacturacionSolicitudesView() {
       }
     } catch (err) {
       console.error('Error cargando usuarios:', err)
+    }
+  }
+
+  const loadTasaCambio = async () => {
+    try {
+      const res = await axios.get('/api/admin/precios-pais/tasas-cambio')
+      if (!res.data?.success) {
+        console.error('Error cargando tasas de cambio:', res.data?.error || 'Respuesta inválida')
+        return
+      }
+
+      const tasaEurUsd = res.data.tasas?.find(
+        t => t.moneda_origen === 'EUR' && t.moneda_destino === 'USD'
+      )
+      if (tasaEurUsd?.tasa) {
+        setEurUsdRate(Number(tasaEurUsd.tasa))
+      }
+    } catch (err) {
+      console.error('Error cargando tasas de cambio:', err)
     }
   }
 
@@ -240,10 +260,7 @@ export default function AdminFacturacionSolicitudesView() {
       if (filtros.proveedor_id) params.set('proveedor_id', filtros.proveedor_id)
       if (filtros.facturado) params.set('facturado', filtros.facturado)
 
-      const [res, tasasRes] = await Promise.all([
-        axios.get(`/api/admin/facturacion-solicitudes?${params}`),
-        axios.get('/api/admin/precios-pais/tasas-cambio').catch(() => null),
-      ])
+      const res = await axios.get(`/api/admin/facturacion-solicitudes?${params}`)
       if (res.data.success) {
         setData(res.data)
         setSelectedIds([])
@@ -256,15 +273,6 @@ export default function AdminFacturacionSolicitudesView() {
           }
         })
         setMonedaPorCliente(prev => ({ ...prev, ...monedas }))
-      }
-
-      if (tasasRes?.data?.success) {
-        const tasaEurUsd = tasasRes.data.tasas?.find(
-          t => t.moneda_origen === 'EUR' && t.moneda_destino === 'USD'
-        )
-        if (tasaEurUsd?.tasa) {
-          setEurUsdRate(Number(tasaEurUsd.tasa))
-        }
       }
     } catch (err) {
       toast.error('Error al cargar datos')

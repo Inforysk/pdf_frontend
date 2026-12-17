@@ -2573,10 +2573,7 @@ export default function SolicitudesView({ isAdmin, onIniciarInforme, onNuevoInfo
                                   type="radio"
                                   name="facturarMonitoreoSolicitudes"
                                   checked={!monitoreoFacturar}
-                                  onChange={() => {
-                                    setMonitoreoFacturar(false)
-                                    if (clienteSeleccionado?.id) loadMonitoreoPrepagos(clienteSeleccionado.id)
-                                  }}
+                                  onChange={() => setMonitoreoFacturar(false)}
                                   className="hidden"
                                 />
                                 No, ya pagado (monto $0)
