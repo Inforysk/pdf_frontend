@@ -137,12 +137,12 @@ export default function AdminFacturacionView() {
   const [bulkFecha, setBulkFecha] = useState('') // fecha opcional para cambio masivo
   const [bulkChanging, setBulkChanging] = useState(false)
   const [showBulkConfirm, setShowBulkConfirm] = useState(false) // modal confirmación bulk
-  const [eurUsdRate, setEurUsdRate] = useState(1.2)
+  const [eurUsdRate, setEurUsdRate] = useState(null)
   const [sortByProv, setSortByProv] = useState('fecha')
   const [sortDirProv, setSortDirProv] = useState('desc')
 
-  const buildPendingStatsFromSolicitudes = (solicitudes = [], rate = 1.2) => {
-    const safeRate = Number(rate) > 0 ? Number(rate) : 1.2
+  const buildPendingStatsFromSolicitudes = (solicitudes = [], rate) => {
+    const safeRate = Number(rate) > 0 ? Number(rate) : null
     let cantidad = 0
     let totalEur = 0
     let totalUsd = 0
@@ -158,7 +158,7 @@ export default function AdminFacturacionView() {
       const precioUsd = Number(s?.precio_usd || 0)
 
       if (moneda === 'USD') {
-        totalUsd += (precioUsd > 0 ? precioUsd : precioEur * safeRate)
+        totalUsd += precioUsd > 0 ? precioUsd : (safeRate ? precioEur * safeRate : 0)
       } else {
         totalEur += precioEur
       }
@@ -172,8 +172,9 @@ export default function AdminFacturacionView() {
     }
   }
 
-  const normalizeTotalsByRate = (stat = {}, rate = 1.2) => {
-    const safeRate = Number(rate) > 0 ? Number(rate) : 1.2
+  const normalizeTotalsByRate = (stat = {}, rate) => {
+    const safeRate = Number(rate)
+    if (!Number.isFinite(safeRate) || safeRate <= 0) return null
     const rawEur = Number(stat?.total_eur || 0)
     const rawUsd = Number(stat?.total_usd || 0)
 
@@ -316,7 +317,7 @@ export default function AdminFacturacionView() {
         axios.get('/api/admin/facturas-proveedores/historial', {
           params: { _ts: Date.now() }
         }),
-        axios.get('/api/admin/precios-pais/tasas-cambio').catch(() => null),
+        axios.get('/api/admin/pricing/tasas-cambio').catch(() => null),
         axios.get('/api/admin/facturacion-solicitudes', {
           params: { facturado: 'false', _ts: Date.now() }
         }).catch(() => null),
@@ -324,9 +325,14 @@ export default function AdminFacturacionView() {
       if (res.data.success) {
         setFacturasProveedores(res.data.facturas || [])
         const statsBase = res.data.stats || {}
-        const rate = tasasRes?.data?.success
-          ? Number(tasasRes.data.tasas?.find(t => t.moneda_origen === 'EUR' && t.moneda_destino === 'USD')?.tasa || eurUsdRate)
-          : eurUsdRate
+        const configuredRate = Number(tasasRes?.data?.current_global?.eur_usd)
+        const rate = tasasRes?.data?.success && Number.isFinite(configuredRate) && configuredRate > 0
+          ? configuredRate
+          : null
+        setEurUsdRate(rate)
+        if (!rate) {
+          toast.error('No se pudo cargar la tasa EUR/USD de Pricing; se omitió la conversión a dólares')
+        }
         if (pendientesRes?.data?.success) {
           const pendientesStats = buildPendingStatsFromSolicitudes(pendientesRes.data.solicitudes || [], rate)
           setProveedoresStats({
@@ -336,10 +342,6 @@ export default function AdminFacturacionView() {
         } else {
           setProveedoresStats(statsBase)
         }
-      }
-      if (tasasRes?.data?.success) {
-        const t = tasasRes.data.tasas?.find(t => t.moneda_origen === 'EUR' && t.moneda_destino === 'USD')
-        if (t?.tasa) setEurUsdRate(Number(t.tasa))
       }
     } catch (err) {
       toast.error('Error cargando facturas a proveedores')
@@ -1065,7 +1067,9 @@ export default function AdminFacturacionView() {
                     <p className="text-xs sm:text-sm opacity-75 break-words">
                       {(() => {
                         const totals = normalizeTotalsByRate(stat, eurUsdRate)
-                        return `€${totals.eur.toFixed(2)} | $${totals.usd.toFixed(2)}`
+                        return totals
+                          ? `€${totals.eur.toFixed(2)} | $${totals.usd.toFixed(2)}`
+                          : 'Tasa EUR/USD no disponible'
                       })()}
                     </p>
                   </button>

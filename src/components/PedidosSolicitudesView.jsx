@@ -2430,6 +2430,8 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                         const token = localStorage.getItem('access_token')
                         // Pasar expediente, abonado, referencia y fecha de la solicitud específica
                         const params = new URLSearchParams({ lang: 'es', token })
+                        params.append('solicitud_id', String(detalle.id))
+                        params.append('solicitud_source', 'solicitudes_pedidos')
                         if (detalle.expediente) params.append('expediente', detalle.expediente)
                         if (detalle.cliente_abono) params.append('abonado', detalle.cliente_abono)
                         params.append('referencia', detalle.referencia_cliente || '')
@@ -2447,6 +2449,8 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                       onClick={() => {
                         const token = localStorage.getItem('access_token')
                         const params = new URLSearchParams({ lang: 'en', token })
+                        params.append('solicitud_id', String(detalle.id))
+                        params.append('solicitud_source', 'solicitudes_pedidos')
                         if (detalle.expediente) params.append('expediente', detalle.expediente)
                         if (detalle.cliente_abono) params.append('abonado', detalle.cliente_abono)
                         params.append('referencia', detalle.referencia_cliente || '')
@@ -2463,6 +2467,8 @@ export default function PedidosSolicitudesView({ isAdmin, onIniciarInforme, onNu
                       onClick={() => {
                         const token = localStorage.getItem('access_token')
                         const params = new URLSearchParams({ lang: 'de', token })
+                        params.append('solicitud_id', String(detalle.id))
+                        params.append('solicitud_source', 'solicitudes_pedidos')
                         if (detalle.expediente) params.append('expediente', detalle.expediente)
                         if (detalle.cliente_abono) params.append('abonado', detalle.cliente_abono)
                         params.append('referencia', detalle.referencia_cliente || '')

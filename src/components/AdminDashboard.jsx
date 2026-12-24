@@ -4,7 +4,7 @@ import {
   PieChart, Pie, Cell, LineChart, Line, AreaChart, Area
 } from 'recharts'
 import {
-  Building2, ClipboardList, TrendingUp, Users, Shield, AlertTriangle,
+  Building2, ClipboardList, TrendingUp, Users, AlertTriangle,
   FileText, Database, Activity, Loader2, RefreshCcw, ChevronDown, ChevronUp, X,
   Download, FileJson2, FileSpreadsheet, FileDown, Filter, Calendar, CreditCard, Receipt
 } from 'lucide-react'
@@ -12,11 +12,6 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 
 const COLORS_PIE = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f43f5e']
-const RATING_COLORS = {
-  AAA: '#059669', AA: '#10b981', A: '#34d399',
-  BBB: '#f59e0b', BB: '#f97316',
-  B: '#ef4444', CCC: '#dc2626'
-}
 const ESTADO_LABELS = {
   pendiente: 'Pendiente', en_proceso: 'En Proceso', completada: 'Completada',
   cancelada: 'Cancelada', consulta: 'Consulta', precarga: 'Precarga'
@@ -24,6 +19,86 @@ const ESTADO_LABELS = {
 const ESTADO_COLORS = {
   pendiente: '#f59e0b', en_proceso: '#3b82f6', completada: '#10b981',
   cancelada: '#9ca3af', consulta: '#8b5cf6', precarga: '#06b6d4'
+}
+const TRANSLATION_CLIENTS = [
+  { id: 9009 },
+  { id: 9055 },
+  { id: 9063 },
+  { id: 9004 },
+]
+const TRANSLATION_LANGUAGES = [
+  { code: 'de', label: 'Alemán' },
+  { code: 'en', label: 'Inglés' },
+]
+const TRANSLATION_SERIES = TRANSLATION_CLIENTS.flatMap((client, clientIndex) =>
+  TRANSLATION_LANGUAGES.map((language, languageIndex) => ({
+    dataKey: `cliente_${client.id}_${language.code}`,
+    name: `${client.id} · ${language.label}`,
+    color: COLORS_PIE[(clientIndex * TRANSLATION_LANGUAGES.length + languageIndex) % COLORS_PIE.length],
+  }))
+)
+const MONTH_LABELS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+const MONTH_FULL_LABELS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+const TRANSLATION_YEARS = Array.from({ length: 11 }, (_, index) => String(2026 + index))
+
+function formatReportMonth(month) {
+  const [year, monthNumber] = String(month || '').slice(0, 7).split('-')
+  const label = MONTH_LABELS[Number(monthNumber) - 1]
+  return label ? `${label} ${year}` : month
+}
+
+function buildTranslationChartRows(rows = []) {
+  const months = new Map()
+
+  rows.forEach(row => {
+    const monthKey = String(row.mes || '').slice(0, 7)
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) return
+
+    if (!months.has(monthKey)) {
+      const monthNumber = Number(monthKey.slice(5, 7))
+      months.set(monthKey, {
+        mes: MONTH_LABELS[monthNumber - 1] || monthKey,
+        monthKey,
+      })
+    }
+
+    const dataKey = `cliente_${Number(row.cliente_id)}_${row.idioma}`
+    if (TRANSLATION_SERIES.some(series => series.dataKey === dataKey)) {
+      months.get(monthKey)[dataKey] = Number(row.informes) || 0
+    }
+  })
+
+  return [...months.values()]
+    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+    .map(({ monthKey, ...row }) => row)
+}
+
+function getTranslationClientStats(rows, clientId, language, selectedYear, selectedMonth) {
+  const allMonths = rows
+    .filter(row => Number(row.cliente_id) === clientId && row.idioma === language)
+    .sort((a, b) => String(a.mes).localeCompare(String(b.mes)))
+  const months = allMonths.filter(row => String(row.mes).startsWith(`${selectedYear}-`))
+  const visibleMonths = selectedMonth === 'all'
+    ? months
+    : months.filter(row => String(row.mes).slice(5, 7) === selectedMonth)
+  if (!visibleMonths.length) return null
+
+  const max = visibleMonths.reduce((best, row) => Number(row.informes) > Number(best.informes) ? row : best)
+  const min = visibleMonths.reduce((best, row) => Number(row.informes) < Number(best.informes) ? row : best)
+  const current = visibleMonths[visibleMonths.length - 1]
+  const currentIndex = allMonths.findIndex(row => row.mes === current.mes)
+  const previous = currentIndex > 0 ? allMonths[currentIndex - 1] : null
+
+  return {
+    cliente: current.cliente,
+    referencia: current.referencia,
+    cliente_encontrado: current.cliente_encontrado,
+    total: visibleMonths.reduce((total, row) => total + (Number(row.informes) || 0), 0),
+    max,
+    min,
+    trend: previous ? Number(current.informes) - Number(previous.informes) : null,
+    trend_month: previous?.mes,
+  }
 }
 
 const DASHBOARD_FILTERS_KEY = 'adminDashboardFiltersV1'
@@ -429,6 +504,11 @@ const EmpresasPaisTooltip = ({ active, payload, label }) => {
 export default function AdminDashboard() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [translationDownloads, setTranslationDownloads] = useState([])
+  const [translationLoading, setTranslationLoading] = useState(true)
+  const [translationError, setTranslationError] = useState('')
+  const [translationYearFilter, setTranslationYearFilter] = useState('')
+  const [translationMonthFilter, setTranslationMonthFilter] = useState('all')
   const [expandedKpi, setExpandedKpi] = useState(null) // 'empresas' | 'precarga' | 'solicitudes' | 'informes' | null
   const [solicitudesActivas, setSolicitudesActivas] = useState(null)
   const [informesMes, setInformesMes] = useState(null)
@@ -707,7 +787,6 @@ export default function AdminDashboard() {
     resumenClientes = periodoResumenClientes,
     periodoTendencia = periodoTendencias,
   ) => {
-    setLoading(true)
     try {
       const params = {
         periodo_facturacion: periodo,
@@ -726,6 +805,22 @@ export default function AdminDashboard() {
       setLoading(false)
     }
   }, [periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, periodoTendencias, dashboardDesde, dashboardHasta])
+
+  const loadTranslationDownloads = useCallback(async () => {
+    setTranslationLoading(true)
+    setTranslationError('')
+    try {
+      const res = await axios.get('/api/admin/dashboard/descargas-traduccion')
+      if (!res.data?.success) {
+        throw new Error(res.data?.error || 'No se pudieron cargar las descargas traducidas')
+      }
+      setTranslationDownloads(res.data.data || [])
+    } catch (error) {
+      setTranslationError(error.response?.data?.error || error.message || 'No se pudieron cargar las descargas traducidas')
+    } finally {
+      setTranslationLoading(false)
+    }
+  }, [])
   
   const handlePeriodoChange = (nuevoPeriodo) => {
     setPeriodoFacturacion(nuevoPeriodo)
@@ -777,14 +872,26 @@ export default function AdminDashboard() {
     localStorage.setItem(DASHBOARD_FILTERS_KEY, JSON.stringify(payload))
   }, [periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, dashboardDesde, dashboardHasta])
 
-  // Auto-refresh cada 30 segundos usando filtros actuales
+  // Auto-refresh en segundo plano, sin reemplazar el dashboard visible.
   useEffect(() => {
-    loadDashboard(periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes)
-    const interval = setInterval(() => {
-      loadDashboard(periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes)
-    }, 30000) // 30 segundos
-    return () => clearInterval(interval)
+    let timeout
+    let cancelled = false
+    const refresh = async () => {
+      await loadDashboard(periodoFacturacion, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes)
+      if (!cancelled) {
+        timeout = setTimeout(refresh, 30000)
+      }
+    }
+    refresh()
+    return () => {
+      cancelled = true
+      clearTimeout(timeout)
+    }
   }, [loadDashboard, periodoFacturacion, periodoTendencias, periodoResumenEmpresas, periodoResumenSolicitudes, periodoResumenClientes, dashboardDesde, dashboardHasta])
+
+  useEffect(() => {
+    loadTranslationDownloads()
+  }, [loadTranslationDownloads])
 
   if (loading) {
     return (
@@ -805,19 +912,45 @@ export default function AdminDashboard() {
   }
 
   const { kpis } = data
-  const eurUsd = data?.eur_usd || 1.20
-  const fmtDual = (eur) => { const e = parseFloat(eur || 0); return `€${e.toLocaleString()} | $${Math.round(e * eurUsd).toLocaleString()}` }
+  const eurUsd = Number(data?.eur_usd)
+  const hasEurUsdRate = Number.isFinite(eurUsd) && eurUsd > 0
+  const fmtDual = (eur, usd = 0) => {
+    const eurAmount = Number(eur || 0)
+    const usdAmount = Number(usd || 0)
+    if (!hasEurUsdRate) return `€${eurAmount.toLocaleString()} | USD sin tasa`
+    const totalEur = eurAmount + (usdAmount / eurUsd)
+    const totalUsd = usdAmount + (eurAmount * eurUsd)
+    return `€${totalEur.toLocaleString()} | $${Math.round(totalUsd).toLocaleString()}`
+  }
   const facturacionPorMes = (data.facturacion_por_mes || []).map((row) => {
     const eur = Number(row.facturacion_eur || 0)
     const usd = Number(row.facturacion_usd || 0)
     return {
       ...row,
       facturacion: monedaFacturacion === 'USD'
-        ? usd + (eur * eurUsd)
-        : eur + (usd / eurUsd),
+        ? usd + (eur * (hasEurUsdRate ? eurUsd : 0))
+        : eur + (hasEurUsdRate ? (usd / eurUsd) : 0),
     }
   })
   const tieneFacturacion = facturacionPorMes.some(row => Number(row.facturas) > 0)
+  const currentTranslationYear = String(new Date().getFullYear())
+  const defaultTranslationYear = TRANSLATION_YEARS.includes(currentTranslationYear)
+    ? currentTranslationYear
+    : '2026'
+  const selectedTranslationYear = TRANSLATION_YEARS.includes(translationYearFilter)
+    ? translationYearFilter
+    : defaultTranslationYear
+  const translationYearRows = translationDownloads.filter(row => String(row.mes).startsWith(`${selectedTranslationYear}-`))
+  const filteredTranslationDownloads = translationMonthFilter === 'all'
+    ? translationYearRows
+    : translationYearRows.filter(row => String(row.mes).slice(5, 7) === translationMonthFilter)
+  const translationChartRows = buildTranslationChartRows(filteredTranslationDownloads)
+  const translationUnassociatedCount = filteredTranslationDownloads
+    .filter(row => row.cliente_id === null || row.cliente_id === undefined)
+    .reduce((total, row) => total + (Number(row.informes) || 0), 0)
+  const translationPeriodLabel = translationMonthFilter === 'all'
+    ? selectedTranslationYear
+    : formatReportMonth(`${selectedTranslationYear}-${translationMonthFilter}`)
   const periodoTendenciaLabel = PERIODOS_TENDENCIA.find(opt => opt.value === periodoTendencias)?.label || '6M'
   const controlesTendencia = (tipo, titulo, nombreArchivo) => (
     <div className="flex flex-wrap items-center justify-end gap-1">
@@ -963,6 +1096,9 @@ export default function AdminDashboard() {
                 <CreditCard className="h-4 w-4 text-blue-500" />
                 Facturación a Clientes
               </h3>
+              <p className="text-xs text-gray-500 mb-3">
+                {hasEurUsdRate ? `Tasa activa: 1 EUR = ${eurUsd.toFixed(6)} USD` : 'Tasa activa EUR/USD no disponible'}
+              </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-amber-50 rounded-lg p-3 text-center">
                   <div className="text-xl font-bold text-amber-600">{data.facturas_proveedores.pendientes}</div>
@@ -972,15 +1108,15 @@ export default function AdminDashboard() {
                 <div className="bg-blue-50 rounded-lg p-3 text-center">
                   <div className="text-xl font-bold text-blue-600">{data.facturas_proveedores.facturadas}</div>
                   <div className="text-xs text-blue-700">Facturadas</div>
-                  <div className="text-xs text-blue-500 mt-0.5">{fmtDual(data.facturas_proveedores.total_facturado)}</div>
+                  <div className="text-xs text-blue-500 mt-0.5">{fmtDual(data.facturas_proveedores.total_facturado, data.facturas_proveedores.total_facturado_usd)}</div>
                 </div>
                 <div className="bg-green-50 rounded-lg p-3 text-center">
                   <div className="text-xl font-bold text-green-600">{data.facturas_proveedores.pagadas}</div>
                   <div className="text-xs text-green-700">Pagadas</div>
-                  <div className="text-xs text-green-500 mt-0.5">{fmtDual(data.facturas_proveedores.total_pagado)}</div>
+                  <div className="text-xs text-green-500 mt-0.5">{fmtDual(data.facturas_proveedores.total_pagado, data.facturas_proveedores.total_pagado_usd)}</div>
                 </div>
                 <div className="bg-emerald-50 rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-emerald-600">{fmtDual(data.facturas_proveedores.pagado_mes)}</div>
+                  <div className="text-xl font-bold text-emerald-600">{fmtDual(data.facturas_proveedores.pagado_mes, data.facturas_proveedores.pagado_mes_usd)}</div>
                   <div className="text-xs text-emerald-700">Pagado este mes</div>
                 </div>
               </div>
@@ -1623,121 +1759,157 @@ export default function AdminDashboard() {
         </ChartCard>
       </div>
 
-      {/* ── Fila 6: Top mejores/peores + Alertas ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        {/* Top mejores */}
-        <ChartCard title="Top 5 — Mejor Score">
-          {(data.top_mejores || []).length > 0 ? (
-            <div className="space-y-2.5">
-              {data.top_mejores.map((e, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <div className="flex-shrink-0 w-7 h-7 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-xs font-bold">
-                    {i + 1}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-gray-800 truncate">{e.razon_social || e.cuit}</p>
-                    <p className="text-xs text-gray-400">{e.cuit}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold text-green-600">{e.score_total}</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                      RATING_COLORS[e.rating] ? 'text-white' : 'text-gray-600 bg-gray-100'
-                    }`} style={{ backgroundColor: RATING_COLORS[e.rating] }}>{e.rating}</span>
-                  </div>
-                </div>
-              ))}
+      {/* ── Descargas traducidas y resumen anual ── */}
+      <div className="space-y-4 sm:space-y-6">
+        <ChartCard
+          title={`Descargas registradas — ${translationPeriodLabel}`}
+          headerRight={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={loadTranslationDownloads}
+                disabled={translationLoading}
+                className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50 disabled:opacity-50"
+                title="Actualizar descargas traducidas"
+                aria-label="Actualizar descargas traducidas"
+              >
+                <RefreshCcw className={`h-3.5 w-3.5 ${translationLoading ? 'animate-spin' : ''}`} />
+              </button>
+              <select
+                aria-label="Filtrar por año"
+                value={selectedTranslationYear}
+                onChange={event => setTranslationYearFilter(event.target.value)}
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700"
+              >
+                {TRANSLATION_YEARS.map(year => <option key={year} value={year}>{year}</option>)}
+              </select>
+              <select
+                aria-label="Filtrar por mes"
+                value={translationMonthFilter}
+                onChange={event => setTranslationMonthFilter(event.target.value)}
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700"
+              >
+                <option value="all">Todos los meses</option>
+                {MONTH_FULL_LABELS.map((month, index) => (
+                  <option key={month} value={String(index + 1).padStart(2, '0')}>{month}</option>
+                ))}
+              </select>
             </div>
-          ) : (
-            <p className="text-gray-400 text-sm text-center py-8">Sin datos</p>
+          }
+        >
+          <p className="text-xs text-gray-400 mb-3">
+            Clientes: 9009, 9055, 9063 y 9004. Cada descarga se cuenta por cliente e idioma (alemán o inglés); el cliente se resuelve por solicitud, aunque descargue un analista.
+          </p>
+          {translationError && (
+            <p role="alert" className="mb-2 text-xs text-red-600">
+              Error al cargar métricas: {translationError}
+            </p>
           )}
-        </ChartCard>
-
-        {/* Top peores */}
-        <ChartCard title="Top 5 — Menor Score">
-          {(data.top_peores || []).length > 0 ? (
-            <div className="space-y-2.5">
-              {data.top_peores.map((e, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <div className="flex-shrink-0 w-7 h-7 rounded-full bg-red-100 text-red-700 flex items-center justify-center text-xs font-bold">
-                    {i + 1}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-gray-800 truncate">{e.razon_social || e.cuit}</p>
-                    <p className="text-xs text-gray-400">{e.cuit}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold text-red-600">{e.score_total}</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-white`}
-                      style={{ backgroundColor: RATING_COLORS[e.rating] || '#9ca3af' }}>{e.rating}</span>
-                  </div>
-                </div>
-              ))}
+          {translationLoading && translationDownloads.length === 0 ? (
+            <div className="h-64 flex items-center justify-center gap-2 text-gray-400 text-sm">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Cargando descargas traducidas…
             </div>
-          ) : (
-            <p className="text-gray-400 text-sm text-center py-8">Sin datos</p>
-          )}
-        </ChartCard>
-
-        {/* Alertas */}
-        <ChartCard title="Alertas y Pendientes">
-          <div className="space-y-4">
-            {/* Urgentes sin asignar */}
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-red-50 text-red-600">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-800">
-                  {(data.urgentes_sin_asignar || []).length} urgente{(data.urgentes_sin_asignar || []).length !== 1 ? 's' : ''} sin asignar
-                </p>
-                <div className="mt-1 space-y-1">
-                  {(data.urgentes_sin_asignar || []).slice(0, 3).map((u, i) => (
-                    <p key={i} className="text-xs text-gray-500 truncate">
-                      <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${u.prioridad === 'urgente' ? 'bg-red-500' : 'bg-orange-400'}`} />
-                      {u.razon_social || u.cuit}
-                    </p>
+          ) : translationError && translationDownloads.length === 0 ? (
+            <div className="h-64 flex items-center justify-center text-gray-500 text-sm">
+              No se pudieron cargar las métricas. Usa el botón de actualizar para reintentar.
+            </div>
+          ) : translationChartRows.length > 0 ? (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={translationChartRows} margin={{ top: 5, right: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
+                  <XAxis dataKey="mes" tick={{ fontSize: 10 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                  <Tooltip content={<CustomTooltip />} />
+                  {TRANSLATION_SERIES.map(series => (
+                    <Bar
+                      key={series.dataKey}
+                      dataKey={series.dataKey}
+                      name={series.name}
+                      fill={series.color}
+                      radius={[4, 4, 0, 0]}
+                    />
                   ))}
-                  {(data.urgentes_sin_asignar || []).length > 3 && (
-                    <p className="text-xs text-blue-500">+{(data.urgentes_sin_asignar || []).length - 3} más</p>
-                  )}
-                </div>
-              </div>
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-
-            {/* Empresas sin scoring */}
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-amber-50 text-amber-600">
-                <Shield className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-800">
-                  {(data.empresas_sin_scoring || 0).toLocaleString()} empresa{data.empresas_sin_scoring !== 1 ? 's' : ''} sin scoring
-                </p>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  {kpis.total_empresas > 0
-                    ? `${((data.empresas_sin_scoring / kpis.total_empresas) * 100).toFixed(0)}% del total`
-                    : 'Sin empresas'
-                  }
-                </p>
-              </div>
+          ) : (
+            <div className="h-64 flex items-center justify-center text-gray-400 text-sm">
+              Sin registros de descarga traducida en el período
             </div>
-
-            {/* Solicitudes activas */}
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-blue-50 text-blue-600">
-                <Activity className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-800">
-                  {kpis.solicitudes_activas} solicitud{kpis.solicitudes_activas !== 1 ? 'es' : ''} activa{kpis.solicitudes_activas !== 1 ? 's' : ''}
-                </p>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Pendientes y en proceso
-                </p>
-              </div>
-            </div>
-          </div>
+          )}
+          <p className="text-[10px] text-amber-700 mt-2">
+            Descargas fuera de estos clientes o sin asociación: {translationUnassociatedCount.toLocaleString()}
+          </p>
         </ChartCard>
+
+        <ChartCard title={`Resumen — ${translationPeriodLabel}`}>
+          <div className="space-y-2">
+            {TRANSLATION_CLIENTS.map(client => {
+              const clientRows = translationDownloads.filter(
+                row => Number(row.cliente_id) === client.id
+              )
+              const clientInfo = clientRows.find(row => row.cliente_encontrado)
+
+              return (
+                <div key={client.id} className="border-b last:border-b-0 pb-2 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-gray-800 truncate">
+                      {clientInfo?.cliente || `Cliente #${client.id}`}
+                    </p>
+                    <span className="text-[10px] text-gray-500 flex-shrink-0">
+                      #{client.id}{clientInfo?.referencia ? ` · Abono ${clientInfo.referencia}` : ''}
+                    </span>
+                  </div>
+                  {clientRows.length > 0 && !clientRows.some(row => row.cliente_encontrado) && (
+                    <p className="text-[10px] text-amber-600 mt-1">No se encontró este usuario en la base.</p>
+                  )}
+                  <div className="space-y-1 mt-1">
+                    {TRANSLATION_LANGUAGES.map(language => {
+                      const stats = getTranslationClientStats(
+                        translationDownloads,
+                        client.id,
+                        language.code,
+                        selectedTranslationYear,
+                        translationMonthFilter
+                      )
+                      const trend = stats?.trend
+                      const trendClass = trend > 0
+                        ? 'text-green-600'
+                        : trend < 0 ? 'text-red-600' : 'text-gray-500'
+                      const trendText = trend === null || trend === undefined
+                        ? 'Sin mes anterior'
+                        : `${trend > 0 ? '+' : ''}${trend} vs. ${formatReportMonth(stats.trend_month)}`
+
+                      return (
+                        <div key={language.code} className="grid grid-cols-2 sm:grid-cols-5 items-center gap-x-3 gap-y-0.5 rounded bg-gray-50 px-2 py-1 text-[11px]">
+                          <p className="font-semibold text-gray-700">{language.label}</p>
+                          <p className="text-gray-500">
+                            Total: <strong className="text-gray-700">{(stats?.total || 0).toLocaleString()}</strong>
+                          </p>
+                          <p className="text-gray-500">
+                            Máx.: <strong className="text-gray-700">{Number(stats?.max?.informes || 0)}</strong>
+                            <span className="ml-1 text-gray-400">{stats ? formatReportMonth(stats.max.mes) : '—'}</span>
+                          </p>
+                          <p className="text-gray-500">
+                            Mín.: <strong className="text-gray-700">{Number(stats?.min?.informes || 0)}</strong>
+                            <span className="ml-1 text-gray-400">{stats ? formatReportMonth(stats.min.mes) : '—'}</span>
+                          </p>
+                          <p className={`col-span-2 sm:col-span-1 font-medium ${trendClass}`}>Tendencia: {trendText}</p>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <p className="text-[10px] text-gray-400 mt-3">
+            Métricas separadas por idioma; la tendencia compara con el mes anterior.
+          </p>
+        </ChartCard>
+
       </div>
 
       <DashboardDetalleModal

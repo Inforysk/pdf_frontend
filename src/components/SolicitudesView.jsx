@@ -180,6 +180,22 @@ export default function SolicitudesView({ isAdmin, onIniciarInforme, onNuevoInfo
   const dropdownRef = useRef(null)
   const balanceFileInputRef = useRef(null)
 
+  const abrirPDFInformeSolicitud = (lang) => {
+    if (!detalle?.id || !detalle?.empresa_id) {
+      toast.error('No se pudo identificar la solicitud para asociar la descarga')
+      return
+    }
+
+    const params = new URLSearchParams({
+      lang,
+      solicitud_id: String(detalle.id),
+      solicitud_source: 'solicitudes_investigacion',
+    })
+    const token = localStorage.getItem('access_token')
+    if (token) params.set('token', token)
+    window.open(`/api/empresas/${detalle.empresa_id}/pdf?${params.toString()}`, '_blank')
+  }
+
   // Abrir dropdown y calcular posición
   const handleOpenDropdown = (e, solId) => {
     if (actionDropdownId === solId) {
@@ -2144,30 +2160,21 @@ export default function SolicitudesView({ isAdmin, onIniciarInforme, onNuevoInfo
                   <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Informe Generado</p>
                   <div className="flex flex-wrap gap-2">
                     <button
-                      onClick={() => {
-                        const token = localStorage.getItem('access_token')
-                        window.open(`/api/empresas/${detalle.empresa_id}/pdf?lang=es&token=${token}`, '_blank')
-                      }}
+                      onClick={() => abrirPDFInformeSolicitud('es')}
                       className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors text-sm font-medium"
                     >
                       <FileText className="h-4 w-4" />
                       Español
                     </button>
                     <button
-                      onClick={() => {
-                        const token = localStorage.getItem('access_token')
-                        window.open(`/api/empresas/${detalle.empresa_id}/pdf?lang=en&token=${token}`, '_blank')
-                      }}
+                      onClick={() => abrirPDFInformeSolicitud('en')}
                       className="inline-flex items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
                     >
                       <FileText className="h-4 w-4" />
                       English
                     </button>
                     <button
-                      onClick={() => {
-                        const token = localStorage.getItem('access_token')
-                        window.open(`/api/empresas/${detalle.empresa_id}/pdf?lang=de&token=${token}`, '_blank')
-                      }}
+                      onClick={() => abrirPDFInformeSolicitud('de')}
                       className="inline-flex items-center gap-2 px-3 py-2 bg-gray-700 text-white rounded-lg hover:bg-gray-800 transition-colors text-sm font-medium"
                     >
                       <FileText className="h-4 w-4" />
