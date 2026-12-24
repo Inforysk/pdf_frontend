@@ -941,6 +941,25 @@ export default function AdminDashboard() {
     ? translationYearFilter
     : defaultTranslationYear
   const translationYearRows = translationDownloads.filter(row => String(row.mes).startsWith(`${selectedTranslationYear}-`))
+  const translationYearTotal = translationYearRows.reduce((total, row) => {
+    const isTrackedClient = TRANSLATION_CLIENTS.some(client => client.id === Number(row.cliente_id))
+    const isTrackedLanguage = TRANSLATION_LANGUAGES.some(language => language.code === row.idioma)
+    return isTrackedClient && isTrackedLanguage
+      ? total + (Number(row.informes) || 0)
+      : total
+  }, 0)
+  const translationActiveMonths = new Set(
+    translationYearRows
+      .filter(row =>
+        TRANSLATION_CLIENTS.some(client => client.id === Number(row.cliente_id))
+        && TRANSLATION_LANGUAGES.some(language => language.code === row.idioma)
+        && Number(row.informes) > 0
+      )
+      .map(row => String(row.mes).slice(0, 7))
+  )
+  const translationMonthlyAverage = translationActiveMonths.size > 0
+    ? translationYearTotal / translationActiveMonths.size
+    : 0
   const filteredTranslationDownloads = translationMonthFilter === 'all'
     ? translationYearRows
     : translationYearRows.filter(row => String(row.mes).slice(5, 7) === translationMonthFilter)
@@ -1846,6 +1865,23 @@ export default function AdminDashboard() {
 
         <ChartCard title={`Resumen — ${translationPeriodLabel}`}>
           <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+              <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2">
+                <p className="text-[11px] font-medium text-blue-700">Promedio mensual</p>
+                <p className="text-xl font-bold text-blue-900">
+                  {translationMonthlyAverage.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <span className="ml-1 text-xs font-medium">descargas</span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2">
+                <p className="text-[11px] font-medium text-indigo-700">Total acumulado del año</p>
+                <p className="text-xl font-bold text-indigo-900">
+                  {translationYearTotal.toLocaleString('es-AR')}
+                  <span className="ml-1 text-xs font-medium">descargas</span>
+                </p>
+                <p className="text-[10px] text-indigo-700">Clientes seleccionados · alemán e inglés</p>
+              </div>
+            </div>
             {TRANSLATION_CLIENTS.map(client => {
               const clientRows = translationDownloads.filter(
                 row => Number(row.cliente_id) === client.id
