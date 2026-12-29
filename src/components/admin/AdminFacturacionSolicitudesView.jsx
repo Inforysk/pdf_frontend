@@ -281,7 +281,7 @@ export default function AdminFacturacionSolicitudesView() {
     }
   }
 
-  const getPrecioEur = (sol) => Number(sol.precio_eur || sol.precio_calculado || 0)
+  const getPrecioEur = (sol) => Number(sol?.precio_eur ?? sol?.precio_calculado ?? 0)
   const getPrecioUsd = (sol) => {
     if (sol.precio_usd && Number(sol.precio_usd) > 0) return Number(sol.precio_usd)
     return getPrecioEur(sol) * eurUsdRate
@@ -457,7 +457,7 @@ export default function AdminFacturacionSolicitudesView() {
 
       cantidad += 1
       const moneda = String(s?.moneda_facturacion || 'EUR').toUpperCase()
-      const precioEur = Number(s?.precio_eur || s?.precio_calculado || 0)
+      const precioEur = getPrecioEur(s)
       const precioUsd = Number(s?.precio_usd || 0)
 
       if (moneda === 'USD') {
